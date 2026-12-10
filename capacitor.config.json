@@ -1,0 +1,9 @@
+{
+  "appId": "com.yubin.homecoach",
+  "appName": "居家動作教練",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

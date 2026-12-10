@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">居家動作教練</string>
+    <string name="title_activity_main">居家動作教練</string>
+    <string name="package_name">com.yubin.homecoach</string>
+    <string name="custom_url_scheme">com.yubin.homecoach</string>
+</resources>

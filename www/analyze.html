@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0f1412">
+<link rel="icon" href="icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="動作教練">
+<meta name="description" content="用手機鏡頭看姿勢，自動計次、語音提醒，還能錄影逐下評分。影像只在手機上處理。">
+<script src="native.js"></script>
+<script src="vendor/html2canvas.min.js"></script>
+<script src="vendor/jspdf.umd.min.js"></script>
+<title>錄影評分 · 居家動作教練</title>
+<style>
+:root{--bg:#0f1412;--panel:#18201c;--ink:#e8efe9;--mute:#8fa198;--acc:#6fd3a0;--teal:#2dd4bf;--amber:#f5b041;--mag:#e255c8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,"Noto Sans TC",sans-serif}
+header{padding:14px 20px;border-bottom:1px solid #263029;display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
+header h1{font-size:18px;margin:0}header span{color:var(--mute);font-size:13px}header a{color:var(--acc);font-size:13px;margin-left:auto}
+main{max-width:1100px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+.card{background:var(--panel);border-radius:12px;padding:14px 16px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+label{font-size:14px;color:var(--mute);display:flex;gap:6px;align-items:center}
+select,input{background:#222c27;color:var(--ink);border:1px solid #33413a;border-radius:6px;padding:6px 8px;font-size:14px}
+input[type=number]{width:70px}input[type=file]{max-width:100%}
+button{background:var(--acc);color:#0b1a12;border:0;padding:10px 18px;border-radius:8px;font-weight:700;cursor:pointer;font-size:15px}
+button.g{background:#2a3530;color:var(--ink)}button:disabled{opacity:.4;cursor:default}
+.tip{color:var(--mute);font-size:13px;line-height:1.6;margin:8px 0 0}
+progress{width:100%;height:10px;accent-color:var(--acc)}
+#stage{width:100%;border-radius:10px;background:#000;display:none}
+#out{width:100%;border-radius:10px;display:none}
+video#src{display:none}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:#111814;border-radius:10px;padding:10px 12px}.stat b{display:block;font-size:28px;font-variant-numeric:tabular-nums}.stat span{color:var(--mute);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid #26302a;vertical-align:top}th{color:var(--mute);font-weight:500}
+.sc{font-weight:700;font-variant-numeric:tabular-nums}.ok{color:var(--teal)}.mid{color:var(--amber)}.bad{color:var(--mag)}
+ul.chk{margin:0;padding-left:0;list-style:none}ul.chk li{margin:2px 0}
+h2{font-size:17px;margin:0 0 8px}h3{font-size:15px;margin:14px 0 6px}
+.note{color:var(--mute);font-size:12px;margin-top:10px;line-height:1.6}
+#report.pdf{background:#fff;color:#111}#report.pdf .stat{background:#f2f4f3}#report.pdf .ok{color:#0a7d6e}#report.pdf .mid{color:#a06400}#report.pdf .bad{color:#a0217f}#report.pdf th,#report.pdf td{border-color:#ddd}#report.pdf .note,#report.pdf th,#report.pdf .stat span{color:#555}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+@media(max-width:700px){header span{display:none}main{padding:10px}td,th{padding:6px 4px;font-size:13px}.stat b{font-size:22px}}
+@media print{header,#ctrl,#prog,#stage,#out,#dl{display:none!important}body{background:#fff;color:#000}.card{background:#fff;border:1px solid #ccc}.stat{background:#f4f4f4}.ok{color:#0a7d6e}.mid{color:#a06400}.bad{color:#a0217f}th,td{border-color:#ddd}}
+</style>
+</head>
+<body>
+<header><h1>錄影評分</h1><span>上傳一段動作影片 → 逐下評分、標註影片、分析報告。全部在本機運算。</span><a href="index.html">← 即時陪練版</a></header>
+<main>
+<section class="card" id="ctrl">
+  <div class="row">
+    <label>動作 <select id="ex"></select></label>
+    <label>身高 <input type="number" id="height" value="160" min="120" max="210"> cm</label>
+    <label>模型 <select id="model"><option value="heavy">精準（較慢）</option><option value="lite">快速</option></select></label>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <input type="file" id="file" accept="video/*">
+    <button id="go" disabled>開始分析</button>
+  </div>
+  <p class="tip" id="exTip"></p>
+</section>
+<section class="card" id="prog" style="display:none"><div id="progTxt" style="margin-bottom:6px">…</div><progress id="bar" max="1" value="0"></progress></section>
+<video id="src" muted playsinline crossorigin="anonymous"></video>
+<canvas id="stage"></canvas>
+<video id="out" controls playsinline></video>
+<div class="row" id="dl" style="display:none"><button id="dlVid">儲存標註影片</button><button class="g" id="printBtn">報告存成 PDF</button><button class="g" id="dlJson">原始數據 JSON</button></div>
+<section class="card" id="report" style="display:none"></section>
+</main>
+
+<script type="module">
+import {PoseLandmarker,FilesetResolver} from "./vendor/vision_bundle.js";
+const $=id=>document.getElementById(id);
+
+/* ================= 幾何 ================= */
+const ang=(a,b,c)=>{let d=Math.abs((Math.atan2(c.y-b.y,c.x-b.x)-Math.atan2(a.y-b.y,a.x-b.x))*180/Math.PI);return d>180?360-d:d};
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2,v:Math.min(a.v,b.v)});
+const torso=P=>dist(mid(P[11],P[12]),mid(P[23],P[24]));
+const trunkSigned=P=>{const s=mid(P[11],P[12]),h=mid(P[23],P[24]);return Math.atan2(s.x-h.x,h.y-s.y)*180/Math.PI};
+const pct=(arr,p)=>{const a=arr.filter(Number.isFinite).sort((x,y)=>x-y);return a.length?a[Math.min(a.length-1,Math.floor(p*a.length))]:NaN};
+const median=a=>pct(a,.5);
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const r1=x=>Math.round(x*10)/10;
+
+/* ================= 動作設定 =================
+ mode: reps（自動切出每一下）/ cadence（超慢跑步頻）/ hold（計時靜態）
+ reps: series(frames,ctx) 或 metric(P,ctx)；dir up=數值變大為用力方向；peak/rest 雙閾值；target 理想峰值
+ checks: 每下要評的項目 */
+const SIDE=(ctx,l,r)=>ctx.side==='L'?l:r;
+const EX={
+ sitstand:{n:'靠牆無扶手椅 坐站',mode:'reps',unit:'°',label:'膝角',dir:'up',peak:160,rest:110,target:170,
+  metric:P=>(ang(P[23],P[25],P[27])+ang(P[24],P[26],P[28]))/2,path:()=>23,
+  sym:P=>Math.abs(ang(P[23],P[25],P[27])-ang(P[24],P[26],P[28])),
+  checks:{rom:'站起完全伸直',ecc:1.5,trunkTop:15,sym:15},tip:'側面或斜前方拍全身，雙手交叉胸前。'},
+ kneeext:{n:'坐姿彈力帶 膝伸直',mode:'reps',unit:'°',label:'膝角',dir:'up',peak:155,rest:115,target:170,
+  metric:P=>Math.max(ang(P[23],P[25],P[27]),ang(P[24],P[26],P[28])),path:(P)=>ang(P[23],P[25],P[27])>ang(P[24],P[26],P[28])?27:28,
+  checks:{rom:'小腿踢直',ecc:1.5,hold:1.0,trunk:10},tip:'側面拍，髖、膝、踝都要入鏡。'},
+ hipabd:{n:'坐姿彈力帶 髖外展',mode:'reps',unit:'×',label:'膝距/髖寬',dir:'up',peak:1.7,rest:1.25,target:2.1,
+  metric:P=>dist(P[25],P[26])/Math.max(dist(P[23],P[24]),1),path:()=>25,
+  checks:{rom:'膝蓋向外推開',ecc:1.0,hold:0.5,trunk:8},tip:'正面拍，膝蓋與髖部入鏡。'},
+ row:{n:'坐姿彈力帶 划船',mode:'reps',unit:'°',label:'肘角',dir:'down',peak:95,rest:145,target:75,
+  metric:(P,c)=>SIDE(c,ang(P[11],P[13],P[15]),ang(P[12],P[14],P[16])),path:c=>SIDE(c,15,16),
+  checks:{rom:'往後拉到腰側',ecc:1.5,hold:0.5,trunk:12,mom:0.4},tip:'側面拍，坐直，整條手臂與軀幹入鏡。'},
+ press:{n:'肩上推舉',mode:'reps',unit:'×',label:'手腕高於肩/軀幹長',dir:'up',peak:0.7,rest:0.15,target:1.0,
+  metric:P=>(mid(P[11],P[12]).y-mid(P[15],P[16]).y)/Math.max(torso(P),1),path:c=>SIDE(c,15,16),
+  lockout:c=>P=>SIDE(c,ang(P[11],P[13],P[15]),ang(P[12],P[14],P[16])),
+  checks:{rom:'往上推直',ecc:1.5,trunk:8,lockout:165,mom:0.4},tip:'側面拍最好，可看手臂是否推直、腰有沒有往後折。'},
+ curl:{n:'二頭彎舉',mode:'reps',unit:'°',label:'肘角',dir:'down',peak:55,rest:140,target:40,
+  metric:(P,c)=>SIDE(c,ang(P[11],P[13],P[15]),ang(P[12],P[14],P[16])),path:c=>SIDE(c,15,16),
+  drift:c=>P=>{const s=SIDE(c,P[11],P[12]),e=SIDE(c,P[13],P[14]);return Math.abs(e.x-s.x)/Math.max(torso(P),1)},
+  checks:{rom:'完整彎起',ecc:1.5,trunk:8,drift:0.25,mom:0.4},tip:'側面拍，手肘與軀幹入鏡。'},
+ pullapart:{n:'彈力帶 水平拉展',mode:'reps',unit:'×',label:'兩腕距/肩寬',dir:'up',peak:2.6,rest:1.6,target:3.1,
+  metric:P=>dist(P[15],P[16])/Math.max(dist(P[11],P[12]),1),path:()=>15,
+  checks:{rom:'拉到手臂成一直線',ecc:1.0,hold:0.5,trunk:8},tip:'正面拍，雙手張開時不要出鏡。'},
+ kneeraise:{n:'扶椅交替抬膝',mode:'reps',unit:'°',label:'大腿抬起角',dir:'up',peak:45,rest:20,target:80,alt:true,
+  series:thighLift,path:(c,i)=>c.liftSide[i]==='L'?25:26,checks:{rom:'膝蓋抬到接近髖部高度',ecc:0.6,trunk:10},tip:'側面或正面拍全身。'},
+ march:{n:'原地輕踏步／慢步',mode:'reps',unit:'°',label:'大腿抬起角',dir:'up',peak:22,rest:10,target:40,alt:true,
+  series:thighLift,path:(c,i)=>c.liftSide[i]==='L'?25:26,checks:{rom:'腳抬離地面',trunk:10},tip:'拍全身。'},
+ heelraise:{n:'墊腳尖',mode:'reps',unit:'cm',label:'身體上升',dir:'up',peak:2.5,rest:0.8,target:5,
+  series:bodyRise,path:()=>11,checks:{rom:'腳跟抬高',ecc:1.0,hold:1.0,trunk:6},tip:'側面拍全身，鏡頭固定不動。'},
+ jog:{n:'原地節拍超慢跑 180 bpm',mode:'cadence',tip:'側面拍全身，鏡頭固定，至少錄 20 秒。'},
+ stand1:{n:'平衡：雙腳併攏站',mode:'hold',kind:'balance',tip:'正面拍全身。'},
+ stand2:{n:'平衡：半前後腳站',mode:'hold',kind:'balance',tip:'正面拍全身。'},
+ stand3:{n:'平衡：前後腳直線站',mode:'hold',kind:'balance',tip:'正面拍全身。'},
+ neck:{n:'坐姿／扶椅 頸肩胸廓伸展',mode:'hold',kind:'stretch',tip:'正面拍上半身。'},
+ ankle:{n:'踝關節繞環',mode:'hold',kind:'stretch',tip:'正面或側面拍。'},
+ quad:{n:'坐姿股四頭肌伸展',mode:'hold',kind:'stretch',tip:'側面拍。'},
+ ham:{n:'坐姿腿後肌伸展',mode:'hold',kind:'stretch',tip:'側面拍。'},
+ calf:{n:'坐姿小腿伸展',mode:'hold',kind:'stretch',tip:'側面拍。'},
+ breath:{n:'腹式呼吸',mode:'hold',kind:'breath',tip:'正面拍上半身，可看肩膀有沒有跟著聳起。'},
+};
+function thighLift(F,ctx){ // 大腿與垂直線夾角，用垂直投影長度推回，正面側面都適用
+  const L0={L:pct(F.map(P=>P&&P[23].v>.5&&P[25].v>.5?dist(P[23],P[25]):NaN),.95),R:pct(F.map(P=>P&&P[24].v>.5&&P[26].v>.5?dist(P[24],P[26]):NaN),.95)};
+  ctx.liftSide=[];
+  return F.map((P,i)=>{if(!P)return NaN;
+    const a=s=>{const h=P[s==='L'?23:24],k=P[s==='L'?25:26];return Math.acos(clamp((k.y-h.y)/L0[s],-1,1))*180/Math.PI};
+    const l=a('L'),r=a('R');ctx.liftSide[i]=l>=r?'L':'R';return Math.max(l,r)});
+}
+function bodyRise(F,ctx){
+  const y=F.map(P=>P?(P[11].y+P[12].y+P[23].y+P[24].y)/4:NaN), base=pct(y,.85);
+  return y.map(v=>(base-v)*ctx.cm);
+}
+
+/* ================= 偵測 ================= */
+let landmarker=null,loadedModel='';
+async function getLandmarker(kind){
+  if(landmarker&&loadedModel===kind)return landmarker;
+  const fs=await FilesetResolver.forVisionTasks("./vendor/wasm");
+  const opt=d=>({baseOptions:{modelAssetPath:`./models/pose_landmarker_${kind}.task`,delegate:d},runningMode:"VIDEO",numPoses:1});
+  try{landmarker=await PoseLandmarker.createFromOptions(fs,opt("GPU"))}catch(e){console.warn('GPU 不可用，改用 CPU',e);landmarker=await PoseLandmarker.createFromOptions(fs,opt("CPU"))}
+  loadedModel=kind;return landmarker;
+}
+const seek=(v,t)=>new Promise(res=>{const done=()=>{v.removeEventListener('seeked',done);res()};v.addEventListener('seeked',done);v.currentTime=t});
+
+async function detectAll(v,SR,onProg){
+  const lm=await getLandmarker($('model').value);
+  const N=Math.floor(v.duration*SR),W=v.videoWidth,H=v.videoHeight,F=[];
+  for(let i=0;i<N;i++){
+    await seek(v,(i+.5)/SR);
+    const r=lm.detectForVideo(v,Math.round(i*1000/SR)+1);
+    F.push(r.landmarks[0]?r.landmarks[0].map(l=>({x:l.x*W,y:l.y*H,v:l.visibility??1})):null);
+    if(i%3===0)onProg(i/N,`偵測身體姿勢 ${i+1} / ${N} 格`);
+  }
+  return F;
+}
+
+/* ================= 分析 ================= */
+function fillSmooth(a,w=5){
+  const n=a.length,b=a.slice();let last=NaN;
+  for(let i=0;i<n;i++){if(Number.isFinite(b[i])){if(!Number.isFinite(last)&&i>0)for(let j=0;j<i;j++)b[j]=b[i];last=i}
+    else{let k=i;while(k<n&&!Number.isFinite(a[k]))k++;const L=Number.isFinite(last)?b[last]:a[k],R=k<n?a[k]:L;
+      for(let j=i;j<k;j++)b[j]=Number.isFinite(L)&&Number.isFinite(R)?L+(R-L)*(j-i+1)/(k-i+1):(L??R);i=k-1}}
+  const h=Math.floor(w/2);return b.map((_,i)=>{let s=0,c=0;for(let j=i-h;j<=i+h;j++)if(j>=0&&j<n&&Number.isFinite(b[j])){s+=b[j];c++}return c?s/c:NaN});
+}
+function calibrate(F,heightCm){
+  const t=median(F.map(P=>P&&P[11].v>.5&&P[23].v>.5?torso(P):NaN)); // 肩中點到髖中點 ≈ 身高 × 0.29
+  return Number.isFinite(t)?heightCm*0.29/t:NaN;
+}
+function pickSide(F){const vis=idx=>F.reduce((s,P)=>s+(P?idx.reduce((a,i)=>a+P[i].v,0):0),0);return vis([11,13,15,23,25])>=vis([12,14,16,24,26])?'L':'R'}
+
+function segmentReps(m,ex,SR){
+  const sg=ex.dir==='up'?1:-1,s=m.map(x=>x*sg),pk=ex.peak*sg,rs=ex.rest*sg,peaks=[];
+  let phase='rest',best=-1;
+  for(let i=0;i<s.length;i++){
+    if(phase==='rest'&&s[i]>=pk){phase='peak';best=i}
+    else if(phase==='peak'){if(s[i]>s[best])best=i;if(s[i]<=rs){peaks.push(best);phase='rest'}}
+  }
+  return peaks.map((p,k)=>{
+    const lo=k?peaks[k-1]:0,hi=k<peaks.length-1?peaks[k+1]:s.length-1;
+    let a=lo;for(let i=lo;i<=p;i++)if(s[i]<s[a])a=i;
+    let b=p;for(let i=p;i<=hi;i++)if(s[i]<s[b])b=i;
+    const exc=s[p]-Math.min(s[a],s[b]),t10=Math.min(s[a],s[b])+exc*.1;
+    let st=p;while(st>a&&s[st-1]>t10)st--;
+    let en=p;while(en<b&&s[en+1]>t10)en++;
+    let h0=p,h1=p;const top=s[p]-exc*.07;while(h0>st&&s[h0-1]>=top)h0--;while(h1<en&&s[h1+1]>=top)h1++;
+    return {start:st,peak:p,end:en,con:(p-st)/SR,ecc:(en-p)/SR,hold:(h1-h0)/SR,peakVal:m[p]};
+  });
+}
+
+function scoreRep(rep,ex,F,ctx){
+  const C=ex.checks,out=[];let score=100;
+  const add=(ok,txt,ded=0)=>{out.push({ok,txt});if(!ok)score-=Math.max(2,ded)};
+  // 動作幅度
+  const sg=ex.dir==='up'?1:-1,frac=(rep.peakVal*sg-ex.peak*sg)/((ex.target-ex.peak)*sg);
+  const pv=ex.unit==='°'?Math.round(rep.peakVal)+'°':r1(rep.peakVal)+(ex.unit==='cm'?' cm':ex.unit);
+  const tv=ex.unit==='°'?ex.target+'°':ex.target+(ex.unit==='cm'?' cm':ex.unit);
+  add(frac>=.85,`${C.rom}：${ex.label} ${pv}（理想 ${tv}）`,Math.round(15*(1-clamp(frac/.85,0,1))));
+  if(C.ecc)add(rep.ecc>=C.ecc*.8,`放回速度：${r1(rep.ecc)} 秒（建議 ≥ ${C.ecc} 秒，慢慢放）`,Math.round(clamp((C.ecc-rep.ecc)/C.ecc*15,0,10)));
+  if(C.mom)add(rep.con>=C.mom,`發力階段：${r1(rep.con)} 秒${rep.con<C.mom?'，太快可能在甩、借力':''}`,5);
+  if(C.hold)add(rep.hold>=C.hold*.8,`頂端停留：${r1(rep.hold)} 秒（建議 ${C.hold} 秒）`,Math.round(clamp((C.hold-rep.hold)/C.hold*8,0,8)));
+  const tr=[];for(let i=rep.start;i<=rep.end;i++)if(F[i])tr.push(trunkSigned(F[i]));
+  if(C.trunk&&tr.length){const rg=Math.max(...tr)-Math.min(...tr);rep.trunk=rg;
+    add(rg<=C.trunk,`軀幹晃動：${Math.round(rg)}°（容許 ${C.trunk}°）`,Math.round(clamp((rg-C.trunk)*.8,0,10)))}
+  if(C.trunkTop&&F[rep.peak]){const t=Math.abs(trunkSigned(F[rep.peak]));rep.trunk=t;
+    add(t<=C.trunkTop,`站起時身體挺直：前傾 ${Math.round(t)}°（容許 ${C.trunkTop}°）`,Math.round(clamp((t-C.trunkTop)*.6,0,8)))}
+  if(C.sym&&ex.sym&&F[rep.peak]){const d=ex.sym(F[rep.peak]);add(d<=C.sym,`左右膝對稱：差 ${Math.round(d)}°`,Math.round(clamp((d-C.sym)*.5,0,8)))}
+  if(C.lockout&&F[rep.peak]){const e=ex.lockout(ctx)(F[rep.peak]);rep.lock=e;add(e>=C.lockout,`手臂推直：肘角 ${Math.round(e)}°（目標 ≥ ${C.lockout}°）`,Math.round(clamp((C.lockout-e)*.6,0,8)))}
+  if(C.drift){let mx=0;for(let i=rep.start;i<=rep.end;i++)if(F[i])mx=Math.max(mx,ex.drift(ctx)(F[i]));
+    add(mx<=C.drift,`手肘固定在身側：位移 ${Math.round(mx*100)}% 軀幹長`,Math.round(clamp((mx-C.drift)*30,0,6)))}
+  // 速度、行程（只記錄不扣分）
+  const pi=ex.path(ctx,rep.peak);let vmax=0,ymin=1e9,ymax=-1e9;
+  for(let i=rep.start+1;i<=rep.end;i++){const a=F[i-1],b=F[i];if(!a||!b)continue;
+    vmax=Math.max(vmax,dist(a[pi],b[pi])*ctx.cm/100*ctx.SR);ymin=Math.min(ymin,b[pi].y);ymax=Math.max(ymax,b[pi].y)}
+  rep.vmax=vmax;rep.travel=(ymax-ymin)*ctx.cm;rep.side=ctx.liftSide?ctx.liftSide[rep.peak]:null;
+  rep.score=Math.max(0,Math.round(score));rep.checks=out;return rep;
+}
+
+function analyzeReps(F,ex,ctx){
+  const raw=ex.series?ex.series(F,ctx):F.map(P=>P?ex.metric(P,ctx):NaN);
+  const m=fillSmooth(raw,5),reps=segmentReps(m,ex,ctx.SR).map((r,k)=>({n:k+1,...scoreRep(r,ex,F,ctx)}));
+  return {m,reps,thr:[ex.peak,ex.rest],segs:reps};
+}
+
+function analyzeCadence(F,ctx){
+  const y=F.map(P=>P?(P[11].y+P[12].y+P[23].y+P[24].y)/4*ctx.cm:NaN),ys=fillSmooth(y,3),trend=fillSmooth(ys,Math.round(ctx.SR));
+  const m=ys.map((v,i)=>trend[i]-v); // 往上為正（cm）
+  const steps=[],minGap=Math.round(ctx.SR*.2);
+  for(let i=1;i<m.length-1;i++)if(m[i]>m[i-1]&&m[i]>=m[i+1]&&m[i]>.4&&(!steps.length||i-steps.at(-1)>=minGap))steps.push(i);
+  const win=Math.round(ctx.SR*5),segs=[];
+  for(let s=0,k=1;s+win*.6<=m.length;s+=win,k++){
+    const e=Math.min(m.length-1,s+win-1),st=steps.filter(i=>i>=s&&i<=e),dur=(e-s+1)/ctx.SR;
+    const spm=st.length>1?(st.length-1)/((st.at(-1)-st[0])/ctx.SR)*60:0;
+    const gaps=st.slice(1).map((v,i)=>(v-st[i])/ctx.SR),gm=gaps.reduce((a,b)=>a+b,0)/(gaps.length||1);
+    const cv=gaps.length>2?Math.sqrt(gaps.reduce((a,b)=>a+(b-gm)**2,0)/gaps.length)/gm:0;
+    let osc=0;st.forEach(i=>{let lo=m[i];for(let j=Math.max(s,i-minGap);j<=Math.min(e,i+minGap);j++)lo=Math.min(lo,m[j]);osc+=m[i]-lo});osc/=(st.length||1);
+    const kn=[];for(let i=s;i<=e;i++){const P=F[i];if(P&&P[25].v>.5&&P[27].v>.5)kn.push(Math.max(ang(P[23],P[25],P[27]),ang(P[24],P[26],P[28])))}
+    const kneeMax=pct(kn,.9);
+    const out=[];let sc=100;const add=(ok,txt,d)=>{out.push({ok,txt});if(!ok)sc-=Math.max(2,d)};
+    add(Math.abs(spm-180)<=8,`步頻：${Math.round(spm)} 步/分（目標 180）`,Math.round(clamp((Math.abs(spm-180)-8)*.8,0,30)));
+    add(cv<=.12,`節奏穩定：步距變異 ${Math.round(cv*100)}%`,Math.round(clamp((cv-.12)*100,0,12)));
+    add(osc<=6,`上下彈跳：${r1(osc)} cm（小步幅建議 ≤ 6 cm）`,Math.round(clamp((osc-6)*2,0,12)));
+    if(Number.isFinite(kneeMax))add(kneeMax<=172,`膝微彎：最直 ${Math.round(kneeMax)}°（建議 ≤ 172°，不鎖死）`,Math.round(clamp((kneeMax-172)*1.2,0,10)));
+    segs.push({n:k,start:s,peak:Math.round((s+e)/2),end:e,score:Math.max(0,Math.round(sc)),checks:out,spm,osc,dur});
+  }
+  return {m,steps,segs,thr:null};
+}
+
+function analyzeHold(F,ex,ctx){
+  const hip=F.map(P=>P&&P[23].v>.5?mid(P[23],P[24]).x*ctx.cm:NaN),sh=F.map(P=>P&&P[11].v>.5?mid(P[11],P[12]).y*ctx.cm:NaN);
+  const hs=fillSmooth(hip,5),hm=median(hs),shs=fillSmooth(sh,5);
+  const m=ex.kind==='breath'?shs.map(v=>median(shs)-v):hs.map(v=>v-hm);
+  const win=Math.round(ctx.SR*10),segs=[];
+  for(let s=0,k=1;s+win*.5<=F.length;s+=win,k++){
+    const e=Math.min(F.length-1,s+win-1),seg=m.slice(s,e+1).filter(Number.isFinite),mm=seg.reduce((a,b)=>a+b,0)/(seg.length||1);
+    const sd=Math.sqrt(seg.reduce((a,b)=>a+(b-mm)**2,0)/(seg.length||1));
+    const tilt=median(F.slice(s,e+1).map(P=>P&&P[11].v>.5&&P[12].v>.5?Math.abs(Math.atan2(P[11].y-P[12].y,P[11].x-P[12].x)*180/Math.PI)%180:NaN).map(a=>Math.min(a,180-a)));
+    const seen=F.slice(s,e+1).filter(Boolean).length/(e-s+1);
+    const out=[];let sc=100;const add=(ok,txt,d)=>{out.push({ok,txt});if(!ok)sc-=Math.max(2,d)};
+    add(seen>=.9,`人在畫面中：${Math.round(seen*100)}% 時間`,Math.round((1-seen)*30));
+    if(ex.kind==='balance')add(sd<=1.5,`身體晃動：${r1(sd)} cm（穩定 ≤ 1.5 cm）`,Math.round(clamp((sd-1.5)*8,0,30)));
+    if(ex.kind==='breath'){const rg=Math.max(...seg)-Math.min(...seg);add(rg<=1.5,`肩膀起伏：${r1(rg)} cm（腹式呼吸時肩膀應幾乎不動）`,Math.round(clamp((rg-1.5)*8,0,25)))}
+    if(ex.kind!=='breath'&&ex.kind!=='balance')add(sd<=3,`動作平穩：重心晃動 ${r1(sd)} cm`,Math.round(clamp((sd-3)*4,0,15)));
+    if(Number.isFinite(tilt))add(tilt<=6,`肩膀水平：傾斜 ${Math.round(tilt)}°`,Math.round(clamp((tilt-6)*1.5,0,15)));
+    segs.push({n:k,start:s,peak:Math.round((s+e)/2),end:e,score:Math.max(0,Math.round(sc)),checks:out});
+  }
+  return {m,segs,thr:null};
+}
+
+/* ================= 繪製 ================= */
+const CONN=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,29],[29,31],[27,31],[28,30],[30,32],[28,32]];
+const COL={ok:'#2dd4bf',mid:'#f5b041',bad:'#e255c8'};
+const tone=s=>s>=85?'ok':s>=70?'mid':'bad';
+function drawSkel(g,P,color,w,alpha=1){
+  g.globalAlpha=alpha;g.strokeStyle=color;g.lineWidth=w;g.lineCap='round';
+  for(const[a,b]of CONN)if(P[a].v>.4&&P[b].v>.4){g.beginPath();g.moveTo(P[a].x,P[a].y);g.lineTo(P[b].x,P[b].y);g.stroke()}
+  g.fillStyle=color;for(let i=11;i<33;i++)if(P[i].v>.4){g.beginPath();g.arc(P[i].x,P[i].y,w*.9,0,7);g.fill()}
+  if(P[0].v>.4){g.beginPath();g.arc(P[0].x,P[0].y,w*1.6,0,7);g.stroke()}
+  g.globalAlpha=1;
+}
+function makeRenderer(job){
+  const {F,ex,A,ctx,W,H}=job,PH=Math.round(H*.28),cv=$('stage'),g=cv.getContext('2d');
+  const sc=Math.min(1,1280/W);// 輸出最寬 1280，寬高取偶數
+  cv.width=Math.round(W*sc/2)*2;cv.height=Math.round((H+PH)*sc/2)*2;const N=F.length,fs=Math.max(12,Math.round(W/45));
+  const segAt=i=>A.segs.find(s=>i>=s.start&&i<=s.end);
+  const best=ex.mode==='reps'&&A.segs.length?A.segs.reduce((a,b)=>b.score>a.score?b:a):null;
+  const lo=pct(A.m,.02),hi=pct(A.m,.98),pad=(hi-lo)*.15||1,y0=lo-pad,y1=hi+pad;
+  const my=v=>H+PH-12-(v-y0)/(y1-y0)*(PH-34),mx=i=>i/(N-1)*W;
+  return (vid,i)=>{
+    i=clamp(i,0,N-1);g.setTransform(cv.width/W,0,0,cv.height/(H+PH),0,0);g.drawImage(vid,0,0,W,H);
+    g.fillStyle='rgba(0,0,0,.25)';g.fillRect(0,0,W,H);
+    const P=F[i],seg=segAt(i);
+    // 軌跡
+    if(ex.mode==='reps'&&seg){const pi=ex.path(ctx,seg.peak);
+      for(let j=seg.start;j<=i;j+=2)if(F[j]&&F[j][pi].v>.4){g.fillStyle=(Math.floor(i/3)+j)%6<3?'#ff8c32':'#ffb070';g.beginPath();g.arc(F[j][pi].x,F[j][pi].y,Math.max(2,W/260),0,7);g.fill()}}
+    // 標準虛影：取分數最高那一下的同一時相
+    if(best&&seg&&P&&seg!==best){const p=(i-seg.start)/Math.max(1,seg.end-seg.start),bi=Math.round(best.start+p*(best.end-best.start)),G=F[bi];
+      if(G){const hc=mid(P[23],P[24]),hg=mid(G[23],G[24]),k=torso(P)/Math.max(torso(G),1);
+        drawSkel(g,G.map(q=>({x:hc.x+(q.x-hg.x)*k,y:hc.y+(q.y-hg.y)*k,v:q.v})),'#ffffff',Math.max(3,W/160),.38)}}
+    if(P){const c=seg?COL[tone(seg.score)]:'#9fb3aa';drawSkel(g,P,c,Math.max(2,W/220))}
+    // 抬頭資訊
+    g.font=`700 ${fs}px system-ui,"Noto Sans TC"`;g.textBaseline='top';
+    const done=A.segs.filter(s=>s.end<i),last=done.at(-1);
+    const lines=[ex.n,ex.mode==='reps'?`第 ${seg?seg.n:done.length} 下`:`區段 ${seg?seg.n:'-'}`,last?`上一${ex.mode==='reps'?'下':'段'} ${last.score} 分`:''];
+    if(ex.mode==='reps'&&Number.isFinite(A.m[i]))lines.push(`${ex.label} ${ex.unit==='°'?Math.round(A.m[i])+'°':r1(A.m[i])+(ex.unit==='cm'?' cm':ex.unit)}`);
+    lines.filter(Boolean).forEach((t,k)=>{const w=g.measureText(t).width;g.fillStyle='rgba(0,0,0,.55)';g.fillRect(10,10+k*(fs+10),w+16,fs+8);g.fillStyle=k===0?'#6fd3a0':'#fff';g.fillText(t,18,14+k*(fs+10))});
+    // 下方記錄器
+    g.fillStyle='#0d1210';g.fillRect(0,H,W,PH);g.strokeStyle='#1f2a24';g.lineWidth=1;
+    for(let k=1;k<4;k++){g.beginPath();g.moveTo(0,H+k*PH/4);g.lineTo(W,H+k*PH/4);g.stroke()}
+    if(A.thr){g.setLineDash([6,6]);g.strokeStyle='#3b5247';A.thr.forEach(t=>{g.beginPath();g.moveTo(0,my(t));g.lineTo(W,my(t));g.stroke()});g.setLineDash([])}
+    g.strokeStyle='#6fd3a0';g.lineWidth=Math.max(1.5,W/500);g.beginPath();let st=false;
+    for(let j=0;j<=i;j++)if(Number.isFinite(A.m[j])){st?g.lineTo(mx(j),my(A.m[j])):g.moveTo(mx(j),my(A.m[j]));st=true}g.stroke();
+    if(A.steps){g.fillStyle='#ff8c32';A.steps.filter(s=>s<=i).forEach(s=>{g.fillRect(mx(s)-1,H+PH-10,2,8)})}
+    const sf=Math.max(10,Math.round(fs*.7));g.font=`700 ${sf}px system-ui`;
+    done.forEach(s=>{const x=mx(s.peak),t=`#${s.n} ${s.score}`,w=g.measureText(t).width+10;
+      g.fillStyle=COL[tone(s.score)];g.fillRect(x-w/2,H+4,w,sf+6);g.fillStyle='#0b1a12';g.fillText(t,x-w/2+5,H+7)});
+    g.fillStyle='#fff';g.fillRect(mx(i)-1,H,2,PH);
+    g.fillStyle='#8fa198';g.font=`${sf}px system-ui,"Noto Sans TC"`;
+    g.fillText(ex.mode==='reps'?ex.label:ex.mode==='cadence'?'身體上下（cm）· 橘色＝每一步':ex.kind==='breath'?'肩膀高度（cm）':'重心左右（cm）',8,H+PH-sf-14);
+  };
+}
+// 逐格編碼（WebCodecs + MP4），不受瀏覽器分頁節流影響，長度精確
+async function renderVideoEncoded(job,onProg){
+  const {Muxer,ArrayBufferTarget}=await import('./vendor/mp4-muxer.js');
+  const v=job.v,draw=makeRenderer(job),cv=$('stage'),SR=job.ctx.SR,N=job.F.length;cv.style.display='block';
+  const cfg={codec:'avc1.640033',width:cv.width,height:cv.height,bitrate:6e6,framerate:SR};
+  if(!(await VideoEncoder.isConfigSupported(cfg)).supported)throw new Error('encoder unsupported');
+  const muxer=new Muxer({target:new ArrayBufferTarget(),video:{codec:'avc',width:cv.width,height:cv.height},fastStart:'in-memory'});
+  let encErr=null;const enc=new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m),error:e=>encErr=e});enc.configure(cfg);
+  for(let i=0;i<N;i++){
+    await seek(v,(i+.5)/SR);draw(v,i);
+    const fr=new VideoFrame(cv,{timestamp:Math.round(i*1e6/SR),duration:Math.round(1e6/SR)});
+    enc.encode(fr,{keyFrame:i%(SR*2)===0});fr.close();
+    while(enc.encodeQueueSize>8)await new Promise(r=>setTimeout(r,5));
+    if(encErr)throw encErr;if(i%5===0)onProg(i/N,`輸出標註影片 ${i+1} / ${N} 格`);
+  }
+  await enc.flush();muxer.finalize();
+  return {blob:new Blob([muxer.target.buffer],{type:'video/mp4'}),ext:'mp4'};
+}
+async function renderVideo(job,onProg){
+  if(window.VideoEncoder&&window.VideoFrame){try{return await renderVideoEncoded(job,onProg)}catch(e){console.warn('改用即時錄製：',e)}}
+  const v=job.v,draw=makeRenderer(job),cv=$('stage');cv.style.display='block';
+  const mime=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+  const rec=new MediaRecorder(cv.captureStream(30),{mimeType:mime,videoBitsPerSecond:6e6}),chunks=[];
+  rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+  await seek(v,0);draw(v,0);rec.start(250);
+  await new Promise(res=>{
+    const tick=()=>{if(v.ended)return;draw(v,Math.round(v.currentTime*job.ctx.SR-.5));onProg(v.currentTime/v.duration,'輸出標註影片（照實際長度播放一次）…');requestAnimationFrame(tick)};
+    v.onended=()=>{draw(v,job.F.length-1);setTimeout(res,300)};
+    v.play().then(()=>requestAnimationFrame(tick));
+  });
+  rec.stop();await new Promise(r=>rec.onstop=r);
+  return {blob:new Blob(chunks,{type:mime}),ext:mime.includes('mp4')?'mp4':'webm'};
+}
+
+/* ================= 報告 ================= */
+function buildReport(job){
+  const {ex,A,ctx,F}=job,S=A.segs,unitWord=ex.mode==='reps'?'下':'段';
+  const avg=S.length?Math.round(S.reduce((a,s)=>a+s.score,0)/S.length):0,tracked=F.filter(Boolean).length;
+  const stats=[[S.length,ex.mode==='reps'?'完成次數':'評分區段'],[avg,'平均分數'],[`${tracked}/${F.length}`,'偵測到身體的畫面']];
+  if(ex.mode==='reps'&&S.length>1&&S[0].vmax>0){const d=Math.round((1-S.at(-1).vmax/S[0].vmax)*100);stats.push([`${d>0?'-':'+'}${Math.abs(d)}%`,`速度變化（第 1 下 ${r1(S[0].vmax)} → 最後 ${r1(S.at(-1).vmax)} m/s）`])}
+  if(ex.alt){const side=s=>S.filter(r=>r.side===s).map(r=>r.peakVal),av=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:NaN,l=av(side('L')),r=av(side('R'));
+    if(Number.isFinite(l)&&Number.isFinite(r))stats.push([`${Math.round(l)}° / ${Math.round(r)}°`,'左 / 右 平均抬膝'])}
+  if(ex.mode==='cadence'){const all=A.steps.length>1?(A.steps.length-1)/((A.steps.at(-1)-A.steps[0])/ctx.SR)*60:0;stats.push([Math.round(all),'全程平均步頻（目標 180）'])}
+  // 最常扣分的項目
+  const miss={};S.forEach(s=>s.checks.filter(c=>!c.ok).forEach(c=>{const k=c.txt.split('：')[0];miss[k]=(miss[k]||0)+1}));
+  const goodAll=S.length?S[0].checks.map(c=>c.txt.split('：')[0]).filter(k=>!miss[k]):[];
+  const ADV={'放回速度':'回程放慢，默數「1、2」再回到起點。','發力階段':'用肌肉控制，不要甩或彈。','頂端停留':'到最高點停 1 秒再放。','軀幹晃動':'坐正、肚子微收，只動要練的部位。',
+    '站起時身體挺直':'站起後把臀部往前推、胸口打開。','左右膝對稱':'兩腳平均出力，膝蓋對準腳尖。','手臂推直':'推到手臂完全伸直、耳朵在手臂旁。','手肘固定在身側':'手肘貼住身體，只動前臂。',
+    '步頻':'跟著節拍器，一拍踩一步。','節奏穩定':'專心聽節拍，步伐一致。','上下彈跳':'步幅再小一點，腳前掌輕點地。','膝微彎':'膝蓋保持微彎，用腳前掌著地吸收衝擊。','身體晃動':'眼睛看前方固定一點，晃的時候扶椅背。',
+    '肩膀起伏':'手放肚子上，吸氣讓肚子鼓起、肩膀放鬆不動。','肩膀水平':'對著鏡子把兩肩放平。','人在畫面中':'退後一點讓全身入鏡。','動作平穩':'動作放慢，呼吸自然。'};
+  const advice=Object.entries(miss).sort((a,b)=>b[1]-a[1]).slice(0,3);
+  const rows=S.map(s=>`<tr><td>#${s.n}${s.side?`（${s.side==='L'?'左':'右'}）`:''}</td><td class="sc ${tone(s.score)}">${s.score}</td>
+    <td>${(s.start/ctx.SR).toFixed(1)}–${(s.end/ctx.SR).toFixed(1)} 秒</td>
+    <td>${ex.mode==='reps'?`發力 ${r1(s.con)} 秒 · 回程 ${r1(s.ecc)} 秒${s.vmax?` · 最快 ${r1(s.vmax)} m/s`:''}`:ex.mode==='cadence'?`${Math.round(s.spm)} 步/分`:''}</td>
+    <td><ul class="chk">${s.checks.map(c=>`<li class="${c.ok?'ok':'bad'}">${c.ok?'✓':'✗'} <span style="color:inherit">${c.txt}</span></li>`).join('')}</ul></td></tr>`).join('');
+  $('report').innerHTML=`<h2>${ex.n} · 分析報告</h2>
+   <div class="sum">${stats.map(([b,s])=>`<div class="stat"><b>${b}</b><span>${s}</span></div>`).join('')}</div>
+   ${goodAll.length?`<h3>做得好的地方</h3><p>${goodAll.join('、')} 每${unitWord}都達標。</p>`:''}
+   <h3>優先改進</h3>${advice.length?`<ol>${advice.map(([k,c])=>`<li><b>${k}</b>（${c}/${S.length} ${unitWord}未達標）— ${ADV[k]||'動作做完整，到位後再慢慢回來；做不到就先減輕彈力帶阻力。'}</li>`).join('')}</ol>`:'<p>每項檢查都通過，保持下去。</p>'}
+   <h3>逐${unitWord}明細</h3>
+   <table><tr><th>${ex.mode==='reps'?'次':'段'}</th><th>分數</th><th>時間</th><th>節奏</th><th>檢查項目</th></tr>${rows||'<tr><td colspan=5>沒有偵測到完整的動作，請確認動作選對、身體完整入鏡。</td></tr>'}</table>
+   <p class="note">換算方式：以「肩中點到髖中點 ≈ 身高 × 0.29」把畫面換算成公分（目前 1 像素 ≈ ${ctx.cm.toFixed(2)} cm），身高請填正確。
+   影像以每秒 ${ctx.SR} 格取樣，使用 MediaPipe Pose（${loadedModel}）。標註影片中線條顏色：青＝85 分以上、橘＝70–84、洋紅＝70 以下；白色虛影＝本次分數最高那一下的動作；橘點＝${ex.mode==='reps'?'追蹤點軌跡':'每一步'}。
+   此分析僅供居家練習參考，若有疼痛或不適請停止並詢問醫師或物理治療師。</p>`;
+  $('report').style.display='block';
+}
+
+/* ================= 流程 ================= */
+const sel=$('ex');Object.entries(EX).forEach(([k,e])=>sel.add(new Option(e.n,k)));
+const showTip=()=>$('exTip').textContent='拍攝建議：'+EX[sel.value].tip+(EX[sel.value].mode==='reps'?' 影片中做 3 下以上。':' 建議錄 20–60 秒。');
+sel.onchange=showTip;
+const qs=new URLSearchParams(location.search);if(qs.get('ex')&&EX[qs.get('ex')])sel.value=qs.get('ex');showTip();
+const v=$('src');let srcURL=qs.get('src');
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;srcURL=URL.createObjectURL(f);$('go').disabled=false};
+if(srcURL)$('go').disabled=false;
+const prog=(p,t)=>{$('prog').style.display='block';$('bar').value=p;$('progTxt').textContent=t};
+
+$('go').onclick=async()=>{
+  $('go').disabled=true;$('report').style.display='none';$('out').style.display='none';$('dl').style.display='none';
+  try{
+    prog(0,'載入影片…');v.src=srcURL;await new Promise((r,j)=>{v.onloadeddata=r;v.onerror=()=>j(new Error('無法讀取影片格式'))});
+    const SR=v.duration>90?10:v.duration>40?15:30;
+    prog(0,`載入姿勢模型（${$('model').value}）…`);
+    const F=await detectAll(v,SR,prog);
+    if(F.filter(Boolean).length<F.length*.3)throw new Error('大部分畫面偵測不到人，請確認身體完整入鏡、光線充足。');
+    const key=sel.value,ex=EX[key],ctx={SR,cm:calibrate(F,+$('height').value)};
+    if(!Number.isFinite(ctx.cm))throw new Error('偵測不到肩膀與髖部，無法換算尺寸。');
+    ctx.side=pickSide(F);
+    const A=ex.mode==='reps'?analyzeReps(F,ex,ctx):ex.mode==='cadence'?analyzeCadence(F,ctx):analyzeHold(F,ex,ctx);
+    const job={v,F,ex,A,ctx,W:v.videoWidth,H:v.videoHeight};window.__job=job;
+    buildReport(job);
+    const {blob,ext}=await renderVideo(job,prog);
+    const url=URL.createObjectURL(blob);$('stage').style.display='none';
+    $('out').src=url;$('out').style.display='block';
+    outputs={video:blob,videoName:`${ex.n}_評分.${ext}`,
+      json:new Blob([JSON.stringify({exercise:ex.n,sampleRate:SR,cmPerPx:ctx.cm,segments:A.segs,metric:A.m,landmarks:F},null,0)],{type:'application/json'}),jsonName:`${ex.n}_數據.json`,pdfName:`${ex.n}_報告.pdf`};
+    $('dl').style.display='flex';prog(1,'完成 ✓');
+  }catch(err){prog(0,'錯誤：'+err.message);console.error(err)}
+  $('go').disabled=false;
+};
+let outputs=null;
+const busy=async(btn,fn)=>{const t=btn.textContent;btn.disabled=true;btn.textContent='處理中…';try{await fn()}catch(e){if(e&&!/cancel/i.test(e.message||''))alert('失敗：'+(e.message||e))}btn.disabled=false;btn.textContent=t};
+$('dlVid').onclick=()=>busy($('dlVid'),()=>App.saveFile(outputs.video,outputs.videoName));
+$('dlJson').onclick=()=>busy($('dlJson'),()=>App.saveFile(outputs.json,outputs.jsonName));
+// 報告轉成 PDF（白底、A4 分頁）
+$('printBtn').onclick=()=>busy($('printBtn'),async()=>{
+  const r=$('report');r.classList.add('pdf');
+  try{
+    const shot=await html2canvas(r,{backgroundColor:'#ffffff',scale:2});
+    const pdf=new jspdf.jsPDF({unit:'mm',format:'a4'}),pw=190,ph=277,imgH=shot.height*pw/shot.width;
+    const pagePx=Math.floor(shot.width*ph/pw);
+    for(let y=0,p=0;y<shot.height;y+=pagePx,p++){
+      const c=document.createElement('canvas');c.width=shot.width;c.height=Math.min(pagePx,shot.height-y);
+      c.getContext('2d').drawImage(shot,0,y,shot.width,c.height,0,0,shot.width,c.height);
+      if(p)pdf.addPage();pdf.addImage(c.toDataURL('image/jpeg',.92),'JPEG',10,10,pw,c.height*pw/shot.width);
+    }
+    await App.saveFile(pdf.output('blob'),outputs.pdfName);
+  }finally{r.classList.remove('pdf')}
+});
+// 測試用：把分析核心掛到 window
+window.__core={EX,renderVideo,analyzeReps,analyzeCadence,analyzeHold,buildReport,makeRenderer,segmentReps,fillSmooth};
+</script>
+</body>
+</html>

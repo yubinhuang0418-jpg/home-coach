@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0f1412">
+<link rel="icon" href="icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="動作教練">
+<meta name="description" content="用手機鏡頭看姿勢，自動計次、語音提醒，還能錄影逐下評分。影像只在手機上處理。">
+<script src="native.js"></script>
+<title>居家動作教練 · 姿勢偵測</title>
+<style>
+:root{--bg:#0f1412;--panel:#18201c;--ink:#e8efe9;--mute:#8fa198;--acc:#6fd3a0;--warn:#f2b45a;--bad:#ef6f6f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,"Noto Sans TC",sans-serif}
+header{padding:14px 20px;border-bottom:1px solid #263029;display:flex;gap:12px;align-items:baseline}
+header h1{font-size:18px;margin:0}header span{color:var(--mute);font-size:13px}
+main{display:grid;grid-template-columns:300px 1fr;gap:16px;padding:16px;min-height:calc(100vh - 52px)}
+aside{background:var(--panel);border-radius:12px;padding:10px;overflow:auto;max-height:calc(100vh - 84px)}
+.grp{font-size:12px;color:var(--mute);margin:12px 6px 4px}
+.ex{display:block;width:100%;text-align:left;background:none;border:0;color:var(--ink);padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px}
+.ex:hover{background:#223029}.ex.on{background:#2a4a3a}.ex small{color:var(--mute);display:block;font-size:11px}
+.stage{display:flex;flex-direction:column;gap:12px}
+.vid{position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:4/3;max-height:68vh}
+video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.vid.mirror video,.vid.mirror canvas{transform:scaleX(-1)}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+footer{padding:4px 16px 18px;color:var(--mute);font-size:12px}footer a{color:var(--mute)}
+#notice{position:fixed;inset:0;background:#000c;display:none;align-items:center;justify-content:center;z-index:50;padding:20px}
+#notice>div{background:var(--panel);border-radius:14px;padding:20px;max-width:440px;line-height:1.7}
+#notice h2{margin:0 0 8px;font-size:18px}#notice ul{padding-left:20px;margin:8px 0 16px;color:var(--mute)}
+.hud{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;pointer-events:none}
+.big{background:#000a;padding:8px 14px;border-radius:10px;font-size:40px;font-weight:700;font-variant-numeric:tabular-nums}
+.big small{font-size:13px;color:var(--mute);display:block;font-weight:400}
+.cue{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:#000b;padding:10px 18px;border-radius:999px;font-size:18px;white-space:nowrap}
+.breath{position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:none}
+.breath div{width:180px;height:180px;border-radius:50%;background:#6fd3a040;border:3px solid var(--acc);transition:transform 4s ease-in-out}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+button.b{background:var(--acc);color:#0b1a12;border:0;padding:10px 18px;border-radius:8px;font-weight:700;cursor:pointer;font-size:15px}
+button.b.g{background:#2a3530;color:var(--ink)}
+.info{background:var(--panel);border-radius:12px;padding:12px 16px;line-height:1.6}
+.info h2{margin:0 0 4px;font-size:18px}.info p{margin:0;color:var(--mute)}
+label{font-size:14px;color:var(--mute)}input[type=number]{width:64px;background:#222c27;color:var(--ink);border:1px solid #33413a;border-radius:6px;padding:4px}
+@media(max-width:800px){main{grid-template-columns:1fr;padding:10px}aside{max-height:none;order:2}.stage{order:1}
+  header span{display:none}.big{font-size:28px}.cue{font-size:15px;white-space:normal;text-align:center;width:max-content;max-width:92%}
+  .vid{max-height:none}}
+</style>
+</head>
+<body>
+<header><h1>居家動作教練</h1><span>鏡頭姿勢偵測 · 全部在本機瀏覽器運算，不上傳影像</span><a href="analyze.html" style="color:var(--acc);font-size:13px;margin-left:auto">錄影評分版 →</a></header>
+<main>
+<aside id="list"></aside>
+<section class="stage">
+  <div class="vid">
+    <video id="v" playsinline muted></video><canvas id="c"></canvas>
+    <div class="breath" id="breath"><div id="ball"></div></div>
+    <div class="hud"><div class="big" id="count">0<small id="countLbl">次數</small></div><div class="big" id="timer">00:00<small>時間</small></div></div>
+    <div class="cue" id="cue">按「開始鏡頭」</div>
+  </div>
+  <div class="bar">
+    <button class="b" id="camBtn">開始鏡頭</button>
+    <button class="b g" id="resetBtn">重設計數</button>
+    <button class="b g" id="nextBtn">下一個動作 ▶</button>
+    <label>目標 <input type="number" id="goal" min="1"> <span id="goalUnit"></span></label>
+    <label><input type="checkbox" id="voice" checked> 語音提示</label>
+  </div>
+  <div class="info"><h2 id="exName"></h2><p id="exTip"></p></div>
+</section>
+</main>
+<footer>影像只在本機處理，不會上傳。本 App 不是醫療器材，僅供居家運動參考。　<a href="privacy.html">隱私權政策</a></footer>
+<div id="notice"><div>
+  <h2>開始前請先看</h2>
+  <ul>
+    <li>本 App 用鏡頭偵測姿勢，<b>影像只在手機上處理</b>，不會上傳或儲存。</li>
+    <li>本 App 不是醫療器材，分數與提示僅供居家運動參考，不能取代醫師或物理治療師的評估。</li>
+    <li>運動時請扶穩椅背、注意周圍空間；感到疼痛、頭暈或不適請立刻停止。</li>
+  </ul>
+  <button class="b" id="noticeOk">我了解了</button>
+</div></div>
+
+<script type="module">
+import {PoseLandmarker,FilesetResolver,DrawingUtils} from "./vendor/vision_bundle.js";
+
+// ---------- helpers ----------
+const ang=(a,b,c)=>{const r=Math.atan2(c.y-b.y,c.x-b.x)-Math.atan2(a.y-b.y,a.x-b.x);let d=Math.abs(r*180/Math.PI);return d>180?360-d:d};
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const vis=(L,...i)=>i.every(k=>L[k]&&L[k].visibility>0.5);
+const kneeL=L=>ang(L[23],L[25],L[27]), kneeR=L=>ang(L[24],L[26],L[28]);
+const elbL=L=>ang(L[11],L[13],L[15]), elbR=L=>ang(L[12],L[14],L[16]);
+const shW=L=>dist(L[11],L[12]);
+
+// 雙閾值狀態機：metric 從 start 區走到 peak 區再回來 = 1 次
+function twoState({metric,peak,rest,peakCue,restCue,need}){
+  return {type:'reps',init:()=>({phase:'rest'}),
+    step(L,s){ if(need&&!vis(L,...need)) return {cue:'請讓全身／相關部位入鏡'};
+      const m=metric(L); let rep=false;
+      if(s.phase==='rest'&&peak(m)){s.phase='peak'}
+      else if(s.phase==='peak'&&rest(m)){s.phase='rest';rep=true}
+      return {rep,cue:s.phase==='rest'?peakCue:restCue,val:m};}};
+}
+// 左右交替抬膝／踏步
+function alternating(liftRatio,cueTxt){
+  return {type:'reps',init:()=>({up:null,times:[]}),
+    step(L,s){ if(!vis(L,23,24,25,26)) return {cue:'請讓髖與膝蓋入鏡'};
+      const thigh=Math.max(dist(L[23],L[25]),0.05);
+      const liftL=(L[25].y<L[23].y+thigh*liftRatio), liftR=(L[26].y<L[24].y+thigh*liftRatio);
+      let rep=false;
+      if(liftL&&s.up!=='L'){s.up='L';rep=true}else if(liftR&&s.up!=='R'){s.up='R';rep=true}
+      if(rep){const t=performance.now();s.times.push(t);s.times=s.times.filter(x=>t-x<6000)}
+      const spm=s.times.length>2?Math.round((s.times.length-1)/((s.times.at(-1)-s.times[0])/60000)):0;
+      return {rep,cue:cueTxt+(spm?`　步頻 ${spm}/分`:'')};}};
+}
+// 依身體中線上下位移（墊腳尖、超慢跑步頻）
+function bounce({thr,cue,cadence}){
+  return {type:'reps',init:()=>({base:null,up:false,times:[]}),
+    step(L,s){ if(!vis(L,11,12,23,24)) return {cue:'請讓上半身入鏡'};
+      const y=(L[11].y+L[12].y+L[23].y+L[24].y)/4, scale=dist(L[11],L[23]);
+      s.base=s.base==null?y:s.base*0.98+y*0.02; // 慢速基線
+      const d=(s.base-y)/scale; let rep=false;
+      if(!s.up&&d>thr){s.up=true;rep=true}else if(s.up&&d<thr*0.4){s.up=false}
+      if(rep){const t=performance.now();s.times.push(t);s.times=s.times.filter(x=>t-x<6000)}
+      const spm=s.times.length>2?Math.round((s.times.length-1)/((s.times.at(-1)-s.times[0])/60000)):0;
+      let c=cue; if(cadence&&spm){c+=`　目前 ${spm} 步/分`+(spm<165?' 再快一點':spm>195?' 放慢一點':' 很穩 ✓')}
+      return {rep,cue:c};}};
+}
+// 計時型，可附姿勢檢查
+function timed(check){return {type:'time',init:()=>({}),step(L){return {cue:check?check(L):'保持動作，自然呼吸'}}}}
+const uprightCheck=L=>{ if(!vis(L,11,12)) return '請讓肩膀入鏡';
+  const tilt=Math.abs(L[11].y-L[12].y)/shW(L); return tilt>0.15?'肩膀歪了，左右放平':'姿勢端正 ✓';};
+function balance(){return {type:'time',init:()=>({xs:[]}),
+  step(L,s){ if(!vis(L,23,24)) return {cue:'請讓全身入鏡'};
+    const x=(L[23].x+L[24].x)/2; s.xs.push(x); if(s.xs.length>60)s.xs.shift();
+    const m=s.xs.reduce((a,b)=>a+b,0)/s.xs.length, sd=Math.sqrt(s.xs.reduce((a,b)=>a+(b-m)**2,0)/s.xs.length)/shW(L);
+    return {cue:sd>0.08?'晃動較大，手可扶椅背':'很穩 ✓　手可輕扶椅背'};}};}
+
+// ---------- 動作清單 ----------
+const EX=[
+ {g:'暖身',n:'坐姿／扶椅 頸肩胸廓伸展',tip:'坐正或扶椅，慢慢轉頭、聳肩繞圈、雙手後展打開胸口。',goal:60,d:timed(uprightCheck)},
+ {g:'暖身',n:'原地輕踏步',tip:'扶椅背，左右腳輕輕交替抬起。每抬一腳記 1 次。',goal:40,d:alternating(1.0,'輕輕踏步')},
+ {g:'暖身',n:'踝關節繞環',tip:'坐著，一腳微抬，腳踝順時針、逆時針各轉 10 圈，再換腳。',goal:60,d:timed()},
+ {g:'下肢肌力',n:'靠牆無扶手椅 坐站',tip:'椅子靠牆，雙手交叉胸前，站起完全伸直再慢慢坐下。正面或側面拍全身。',goal:10,
+  d:twoState({metric:L=>(kneeL(L)+kneeR(L))/2,peak:m=>m>160,rest:m=>m<110,peakCue:'站起來，膝蓋伸直',restCue:'慢慢坐回去',need:[23,24,25,26,27,28]})},
+ {g:'下肢肌力',n:'坐姿彈力帶 膝伸直',tip:'坐姿，彈力帶繞腳踝，小腿往前踢直停 1 秒再放下。建議側面拍。',goal:10,
+  d:twoState({metric:L=>Math.max(kneeL(L),kneeR(L)),peak:m=>m>155,rest:m=>m<115,peakCue:'小腿踢直，停一下',restCue:'慢慢放下',need:[23,25,27]})},
+ {g:'下肢肌力',n:'坐姿彈力帶 髖外展',tip:'彈力帶套膝上，坐姿雙膝往外打開再慢慢合起。正面拍。',goal:12,
+  d:twoState({metric:L=>dist(L[25],L[26])/dist(L[23],L[24]),peak:m=>m>1.7,rest:m=>m<1.25,peakCue:'膝蓋向外推開',restCue:'慢慢收回',need:[23,24,25,26]})},
+ {g:'上肢肌力',n:'坐姿彈力帶 划船',tip:'彈力帶繞腳底，雙手往後拉到腰側、夾背，再伸直。側面拍。',goal:12,
+  d:twoState({metric:L=>Math.min(elbL(L),elbR(L)),peak:m=>m<95,rest:m=>m>145,peakCue:'往後拉，夾背',restCue:'手臂慢慢伸直',need:[11,13,15]})},
+ {g:'上肢肌力',n:'肩上推舉',tip:'手握彈力帶或輕物，從肩膀高度往上推直再放回。正面拍。',goal:12,
+  d:twoState({metric:L=>((L[11].y+L[12].y)/2-(L[15].y+L[16].y)/2)/shW(L),peak:m=>m>1.2,rest:m=>m<0.3,peakCue:'往上推直',restCue:'放回肩膀高度',need:[11,12,15,16]})},
+ {g:'上肢肌力',n:'二頭彎舉',tip:'手肘貼身體，前臂往上彎再慢慢放下。正面或側面拍。',goal:12,
+  d:twoState({metric:L=>Math.min(elbL(L),elbR(L)),peak:m=>m<55,rest:m=>m>140,peakCue:'彎起來，手肘不動',restCue:'慢慢放下',need:[11,13,15]})},
+ {g:'上肢肌力',n:'彈力帶 水平拉展',tip:'雙手胸前拉彈力帶，向兩側拉開到手臂成一直線，再慢慢收回。正面拍。',goal:12,
+  d:twoState({metric:L=>dist(L[15],L[16])/shW(L),peak:m=>m>2.6,rest:m=>m<1.6,peakCue:'往兩側拉開',restCue:'慢慢收回',need:[11,12,15,16]})},
+ {g:'平衡',n:'雙腳併攏站',tip:'扶椅背，雙腳併攏站穩。',goal:30,d:balance()},
+ {g:'平衡',n:'半前後腳站',tip:'一腳腳跟靠在另一腳的拇趾旁。',goal:30,d:balance()},
+ {g:'平衡',n:'前後腳直線站',tip:'一腳腳跟貼另一腳腳尖，站成一直線。',goal:30,d:balance()},
+ {g:'平衡',n:'扶椅交替抬膝',tip:'扶椅背，膝蓋抬到接近髖部高度，左右交替。',goal:20,d:alternating(0.45,'膝蓋抬高')},
+ {g:'平衡',n:'墊腳尖',tip:'扶椅背，腳跟抬起停 1 秒再慢慢放下。正面或側面全身入鏡。',goal:15,d:bounce({thr:0.06,cue:'腳跟抬起，再慢慢放下'})},
+ {g:'有氧',n:'原地節拍超慢跑 180 bpm',tip:'跟著節拍器，用腳前掌小步幅輕跳、膝微彎，能說話的強度。',goal:180,metro:180,d:bounce({thr:0.03,cue:'小步幅、膝微彎',cadence:true})},
+ {g:'緩和',n:'原地慢步',tip:'放慢速度原地踏步，讓心跳降下來。',goal:60,d:alternating(1.0,'放慢踏步')},
+ {g:'緩和',n:'坐姿股四頭肌伸展',tip:'坐在椅子邊，一腳往椅側後方彎，感覺大腿前側拉伸。左右各 30 秒。',goal:60,d:timed(uprightCheck)},
+ {g:'緩和',n:'坐姿腿後肌伸展',tip:'坐椅邊，一腳伸直腳跟著地，背打直往前傾。左右各 30 秒。',goal:60,d:timed()},
+ {g:'緩和',n:'坐姿小腿伸展',tip:'伸直腿，腳尖勾向自己（可用彈力帶）。左右各 30 秒。',goal:60,d:timed()},
+ {g:'緩和',n:'腹式呼吸',tip:'跟著圓圈：放大時鼻子吸氣 4 秒、肚子鼓起；縮小時嘴巴吐氣 6 秒。',goal:120,breath:true,d:timed(uprightCheck)},
+];
+
+// ---------- UI ----------
+const $=id=>document.getElementById(id);
+let cur=0,state={},count=0,elapsed=0,lastT=0,running=false,landmarker,metroTimer,breathTimer,lastCue='';
+function renderList(){let h='',g='';EX.forEach((e,i)=>{if(e.g!==g){g=e.g;h+=`<div class="grp">${g}</div>`}
+  h+=`<button class="ex ${i===cur?'on':''}" data-i="${i}">${e.n}<small>${e.d.type==='reps'?'自動計次':'計時'}</small></button>`});
+  $('list').innerHTML=h;$('list').querySelectorAll('.ex').forEach(b=>b.onclick=()=>select(+b.dataset.i));}
+function speak(t){if(!$('voice').checked||!t)return;App.speak(t)}
+function select(i){cur=i;const e=EX[i];state=e.d.init();count=0;elapsed=0;
+  $('exName').textContent=e.n;$('exTip').textContent=e.tip;$('goal').value=e.goal;
+  $('goalUnit').textContent=e.d.type==='reps'?'次':'秒';$('countLbl').textContent=e.d.type==='reps'?'次數':'目標 '+e.goal+' 秒';
+  $('count').firstChild.nodeValue=e.d.type==='reps'?'0':e.goal;
+  setMetro(e.metro);setBreath(e.breath);renderList();if(running)speak(e.n)}
+function setMetro(bpm){clearInterval(metroTimer);if(!bpm)return;const ac=new (window.AudioContext||window.webkitAudioContext)();let n=0;
+  metroTimer=setInterval(()=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=n++%2?880:1320;g.gain.setValueAtTime(.25,ac.currentTime);
+    g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.05);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+.06)},60000/bpm)}
+function setBreath(on){clearInterval(breathTimer);$('breath').style.display=on?'flex':'none';if(!on)return;
+  const ball=$('ball');let inh=true;const cycle=()=>{ball.style.transitionDuration=inh?'4s':'6s';ball.style.transform=inh?'scale(1.6)':'scale(.8)';
+    $('cue').textContent=inh?'吸氣…肚子鼓起':'吐氣…慢慢放鬆';clearInterval(breathTimer);breathTimer=setTimeout(()=>{inh=!inh;cycle()},inh?4000:6000)};cycle()}
+const fmt=s=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+
+let facing='user';
+async function openCam(){
+  const v=$('v');if(v.srcObject)v.srcObject.getTracks().forEach(t=>t.stop());
+  v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:640},height:{ideal:480}},audio:false});await v.play();
+  $('c').width=v.videoWidth;$('c').height=v.videoHeight;
+  document.querySelector('.vid').classList.toggle('mirror',facing==='user');
+}
+async function loadModel(){
+  const fs=await FilesetResolver.forVisionTasks("./vendor/wasm");
+  const opt=d=>({baseOptions:{modelAssetPath:"./models/pose_landmarker_lite.task",delegate:d},runningMode:"VIDEO",numPoses:1});
+  try{return await PoseLandmarker.createFromOptions(fs,opt("GPU"))}catch(e){console.warn('GPU 不可用，改用 CPU',e);return PoseLandmarker.createFromOptions(fs,opt("CPU"))}
+}
+async function start(){
+  $('cue').textContent='載入姿勢模型中…';
+  landmarker=await loadModel();
+  await openCam();const v=$('v');
+  const c=$('c');const ctx=c.getContext('2d'),du=new DrawingUtils(ctx);
+  running=true;window.__wantAwake=true;App.keepAwake(true);$('camBtn').textContent='切換前／後鏡頭';lastT=performance.now();speak(EX[cur].n);
+  const loop=()=>{const t=performance.now(),dt=(t-lastT)/1000;lastT=t;const e=EX[cur];
+    if(v.readyState<2){requestAnimationFrame(loop);return}
+    const r=landmarker.detectForVideo(v,t);ctx.clearRect(0,0,c.width,c.height);
+    if(r.landmarks[0]){const L=r.landmarks[0];
+      du.drawConnectors(L,PoseLandmarker.POSE_CONNECTIONS,{color:'#6fd3a0',lineWidth:3});du.drawLandmarks(L,{color:'#fff',radius:3});
+      const o=e.d.step(L,state);
+      if(o.rep){count++;$('count').firstChild.nodeValue=count;speak(String(count));
+        if(count===+$('goal').value){speak('完成！做得很好');}}
+      if(e.d.type==='time'){elapsed+=dt;const left=Math.max(0,+$('goal').value-elapsed);$('count').firstChild.nodeValue=Math.ceil(left);
+        if(left===0&&!state.done){state.done=true;speak('時間到，做得很好')}}
+      if(!e.breath&&o.cue){$('cue').textContent=o.cue;
+        if(o.cue!==lastCue&&/歪|晃動|入鏡/.test(o.cue))speak(o.cue);lastCue=o.cue}
+    }else if(!e.breath)$('cue').textContent='偵測不到人，請退後讓身體入鏡';
+    if(e.d.type==='reps')elapsed+=dt;$('timer').firstChild.nodeValue=fmt(elapsed);
+    requestAnimationFrame(loop)};loop();
+}
+const camErr=err=>{$('cue').textContent=err&&err.name==='NotAllowedError'?'需要相機權限：請到系統設定允許本 App 使用相機':'無法開啟鏡頭：'+(err&&err.message)};
+$('camBtn').onclick=()=>{if(!running)start().catch(camErr);else{facing=facing==='user'?'environment':'user';openCam().catch(camErr)}};
+// 第一次開啟：使用說明與安全提醒
+if(!localStorage.getItem('hc_notice_v1')){$('notice').style.display='flex'}
+$('noticeOk').onclick=()=>{localStorage.setItem('hc_notice_v1','1');$('notice').style.display='none'};
+$('resetBtn').onclick=()=>select(cur);
+$('nextBtn').onclick=()=>select((cur+1)%EX.length);
+select(0);
+</script>
+</body>
+</html>

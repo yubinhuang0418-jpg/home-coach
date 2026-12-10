@@ -1,0 +1,16 @@
+node_modules/
+keys/
+www/vendor/
+www/models/
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+android/app/src/main/assets/public/
+*.aab
+*.apk
+release/
+android/.kotlin/
+*.jks
+*.keystore
+keystore.properties

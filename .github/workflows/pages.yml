@@ -1,0 +1,40 @@
+# 推送到 main 時，自動把 www/ 發佈到 GitHub Pages（免費）
+name: 發佈網頁 App
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=dev --ignore-scripts
+      - name: 放入程式庫與姿勢模型
+        run: npm run vendor
+      - name: 設定快取版本（讓使用者自動拿到新版）
+        run: sed -i "s/__BUILD__/${GITHUB_SHA::8}/" www/sw.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: www
+      - id: deployment
+        uses: actions/deploy-pages@v4
